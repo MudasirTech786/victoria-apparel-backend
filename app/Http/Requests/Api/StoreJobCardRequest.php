@@ -4,6 +4,7 @@ namespace App\Http\Requests\Api;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use App\Models\JobCard;
 
 class StoreJobCardRequest extends FormRequest
 {
@@ -17,7 +18,17 @@ class StoreJobCardRequest extends FormRequest
         return [
             'id' => ['prohibited'],
             'jobCardNumber' => ['prohibited'],
-            'jobCardPerson' => ['nullable', 'string', 'max:255'],
+            'jobCardPersonId' => ['required', 'integer', Rule::exists('job_card_persons', 'id')->where(function ($query): void {
+                $query->whereNull('deleted_at');
+                $query->where(function ($query): void {
+                    $query->where('status', 'active');
+                    $jobCard = $this->route('jobCard');
+                    if ($jobCard instanceof JobCard && $jobCard->job_card_person_id !== null) {
+                        $query->orWhere('id', $jobCard->job_card_person_id);
+                    }
+                });
+            })],
+            'jobCardPerson' => ['sometimes', 'nullable', 'string', 'max:255'],
             'companyName' => ['nullable', 'string', 'max:255'],
             'cardDate' => ['required', 'date_format:Y-m-d'],
             'paper' => ['required', 'string', 'max:255'],
@@ -36,6 +47,7 @@ class StoreJobCardRequest extends FormRequest
             'dcQuantity' => ['sometimes', 'integer', 'min:0'],
             'invoiceNumber' => ['nullable', 'string', 'max:255'],
             'invoiceQuantity' => ['sometimes', 'integer', 'min:0'],
+            'remarks' => ['nullable', 'string', 'max:5000'],
         ];
     }
 

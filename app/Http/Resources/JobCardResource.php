@@ -11,7 +11,9 @@ class JobCardResource extends JsonResource
     {
         return [
             'id' => $this->job_card_number,
-            'jobCardPerson' => $this->job_card_person ?? '',
+            'jobCardPersonId' => $this->job_card_person_id,
+            'jobCardPerson' => $this->jobCardPerson?->name ?? $this->job_card_person ?? '',
+            'jobCardPersonStatus' => $this->jobCardPerson?->status,
             'companyName' => $this->company_name ?? '',
             'cardDate' => $this->card_date?->format('Y-m-d'),
             'paper' => $this->paper,
@@ -39,6 +41,7 @@ class JobCardResource extends JsonResource
             'dcQuantity' => $this->dc_quantity,
             'invoiceNumber' => $this->invoice_number ?? '',
             'invoiceQuantity' => $this->invoice_quantity,
+            'remarks' => $this->remarks ?? '',
             'createdAt' => $this->created_at?->toISOString(),
             'updatedAt' => $this->updated_at?->toISOString(),
         ];

@@ -18,6 +18,7 @@ class JobCardController extends Controller
 {
     private const FIELD_MAP = [
         'job_card_person' => 'jobCardPerson',
+        'job_card_person_id' => 'jobCardPersonId',
         'company_name' => 'companyName',
         'card_date' => 'cardDate',
         'paper' => 'paper',
@@ -45,6 +46,7 @@ class JobCardController extends Controller
         'dc_quantity' => 'dcQuantity',
         'invoice_number' => 'invoiceNumber',
         'invoice_quantity' => 'invoiceQuantity',
+        'remarks' => 'remarks',
     ];
 
     public function index(Request $request): JsonResponse
@@ -62,11 +64,12 @@ class JobCardController extends Controller
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
 
-        $query = JobCard::query();
+        $query = JobCard::query()->with('jobCardPerson:id,name');
         if (($term = trim((string) ($filters['search'] ?? ''))) !== '') {
             $query->where(function (Builder $builder) use ($term): void {
                 $builder->where('job_card_number', 'like', "%{$term}%")
                     ->orWhere('job_card_person', 'like', "%{$term}%")
+                    ->orWhereHas('jobCardPerson', fn (Builder $personQuery) => $personQuery->where('name', 'like', "%{$term}%"))
                     ->orWhere('company_name', 'like', "%{$term}%")
                     ->orWhere('paper', 'like', "%{$term}%");
             });
@@ -84,7 +87,7 @@ class JobCardController extends Controller
         $sortFields = ['id' => 'job_card_number', 'jobCardPerson' => 'job_card_person', 'companyName' => 'company_name', 'cardDate' => 'card_date', 'paper' => 'paper', 'gsm' => 'gsm', 'cardSize' => 'card_size', 'tagQuantity' => 'tag_quantity', 'sheetQuantity' => 'sheet_quantity', 'cuttingSize' => 'cutting_size', 'lamination' => 'lamination', 'press' => 'press', 'color' => 'color', 'status' => 'status', 'dcNumber' => 'dc_number', 'dcQuantity' => 'dc_quantity', 'invoiceNumber' => 'invoice_number', 'invoiceQuantity' => 'invoice_quantity'];
         $sortBy = $filters['sort_by'] ?? 'cardDate';
         $paginator = $query->select([
-            'id', 'job_card_number', 'job_card_person', 'company_name', 'card_date', 'status', 'dc_number', 'invoice_number',
+            'id', 'job_card_number', 'job_card_person_id', 'job_card_person', 'company_name', 'card_date', 'tag_quantity', 'status', 'dc_number', 'invoice_number',
         ])->orderBy($sortFields[$sortBy], $filters['sort_direction'] ?? 'desc')
             ->orderBy('id', 'desc')
             ->paginate($filters['per_page'] ?? 15)
@@ -107,7 +110,7 @@ class JobCardController extends Controller
     {
         $card = DB::transaction(function () use ($request): JobCard {
             $card = JobCard::query()->create($this->toModelAttributes($request->validated()));
-            $card->forceFill(['job_card_number' => 'VA-JC-' . str_pad((string) $card->getKey(), 7, '0', STR_PAD_LEFT)])->save();
+            $card->forceFill(['job_card_number' => 'VA-JC-' . $card->getKey()])->save();
 
             return $card->refresh();
         });
@@ -140,6 +143,10 @@ class JobCardController extends Controller
         foreach (self::FIELD_MAP as $column => $input) {
             if (array_key_exists($input, $data))
                 $attributes[$column] = $data[$input];
+        }
+
+        if (array_key_exists('jobCardPersonId', $data)) {
+            $attributes['job_card_person'] = \App\Models\JobCardPerson::query()->findOrFail($data['jobCardPersonId'])->name;
         }
 
         return $attributes;

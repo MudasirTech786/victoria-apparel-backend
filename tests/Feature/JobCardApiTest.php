@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\JobCard;
+use App\Models\JobCardPerson;
 use App\Models\User;
 use App\Http\Resources\JobCardResource;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -17,7 +18,7 @@ class JobCardApiTest extends TestCase
     private function payload(array $overrides = []): array
     {
         return array_replace([
-            'jobCardPerson' => 'Ali Raza',
+            'jobCardPersonId' => JobCardPerson::query()->where('status', 'active')->value('id'),
             'companyName' => 'Northline Denim Co.',
             'cardDate' => '2026-12-28',
             'paper' => 'Kraft Card',
@@ -45,6 +46,7 @@ class JobCardApiTest extends TestCase
             'dcQuantity' => 0,
             'invoiceNumber' => '',
             'invoiceQuantity' => 0,
+            'remarks' => 'Keep the foil registration aligned with the sample.',
         ], $overrides);
     }
 
@@ -94,7 +96,7 @@ class JobCardApiTest extends TestCase
 
         $listing = $this->getJson('/api/job-cards')->assertOk();
         $listingKeys = array_keys($listing->json('data.0'));
-        $this->assertSame(['id', 'jobCardPerson', 'companyName', 'cardDate', 'status', 'dcNumber', 'invoiceNumber'], $listingKeys);
+        $this->assertSame(['id', 'jobCardPersonId', 'jobCardPerson', 'companyName', 'cardDate', 'tagQuantity', 'status', 'dcNumber', 'invoiceNumber'], $listingKeys);
 
         $previousListingShape = [
             'success' => true,
@@ -121,7 +123,7 @@ class JobCardApiTest extends TestCase
         $this->getJson('/api/job-cards')->assertOk();
 
         $jobCardQueries = array_filter(DB::getQueryLog(), fn (array $query): bool => str_contains(strtolower($query['query']), 'job_cards'));
-        $this->assertLessThanOrEqual(2, count($jobCardQueries), 'Pagination should issue only its count and selected-row queries, with no per-record lookups.');
+        $this->assertLessThanOrEqual(3, count($jobCardQueries), 'Pagination and its eager person-name data should not issue per-record lookups.');
     }
 
     public function test_authenticated_user_can_create_job_card_with_server_generated_unique_number(): void
@@ -129,8 +131,10 @@ class JobCardApiTest extends TestCase
         $this->actingAs(User::factory()->create());
 
         $created = $this->postJson('/api/job-cards', $this->payload())
-            ->assertCreated()->assertJsonPath('data.status', 'Pending')->assertJsonPath('data.sheetQuantity', 150);
-        $this->postJson('/api/job-cards', $this->payload(['companyName' => 'Morrow Studio']))->assertCreated();
+            ->assertCreated()->assertJsonPath('data.id', 'VA-JC-1')
+            ->assertJsonPath('data.status', 'Pending')->assertJsonPath('data.sheetQuantity', 150);
+        $this->postJson('/api/job-cards', $this->payload(['companyName' => 'Morrow Studio']))
+            ->assertCreated()->assertJsonPath('data.id', 'VA-JC-2');
 
         $this->assertNotSame($created->json('data.id'), JobCard::query()->latest('id')->firstOrFail()->job_card_number);
         $this->assertDatabaseCount('job_cards', 2);
@@ -167,7 +171,8 @@ class JobCardApiTest extends TestCase
             ->assertJsonPath('data.machineMan', 'Usman Ali')
             ->assertJsonPath('data.press', 'GTO-52')
             ->assertJsonPath('data.foil', true)
-            ->assertJsonPath('data.emboss', false);
+            ->assertJsonPath('data.emboss', false)
+            ->assertJsonPath('data.remarks', 'Keep the foil registration aligned with the sample.');
     }
 
     public function test_job_card_can_be_partially_updated_without_changing_other_fields(): void
@@ -182,10 +187,12 @@ class JobCardApiTest extends TestCase
             'press' => 'GTO-52',
             'foil' => true,
             'emboss' => true,
+            'remarks' => 'Deliver the approved sample with this batch.',
         ])
             ->assertOk()->assertJsonPath('data.status', 'In Progress')->assertJsonPath('data.dcNumber', 'DC-26-04')
             ->assertJsonPath('data.paper', 'Kraft Card')->assertJsonPath('data.machineMan', 'Hassan Shah')
-            ->assertJsonPath('data.press', 'GTO-52')->assertJsonPath('data.foil', true)->assertJsonPath('data.emboss', true);
+            ->assertJsonPath('data.press', 'GTO-52')->assertJsonPath('data.foil', true)->assertJsonPath('data.emboss', true)
+            ->assertJsonPath('data.remarks', 'Deliver the approved sample with this batch.');
     }
 
     public function test_job_card_is_soft_deleted_and_disappears_from_normal_reads(): void
@@ -202,8 +209,10 @@ class JobCardApiTest extends TestCase
     public function test_search_matches_job_number_company_and_person(): void
     {
         $this->actingAs(User::factory()->create());
-        $target = $this->createCard(['jobCardPerson' => 'Sara Khan', 'companyName' => 'Morrow Studio']);
-        $this->createCard(['jobCardPerson' => 'Bilal', 'companyName' => 'Other Co.']);
+        $sara = JobCardPerson::query()->create(['name' => 'Sara Khan', 'status' => 'active']);
+        $bilal = JobCardPerson::query()->create(['name' => 'Bilal', 'status' => 'active']);
+        $target = $this->createCard(['jobCardPersonId' => $sara->id, 'companyName' => 'Morrow Studio']);
+        $this->createCard(['jobCardPersonId' => $bilal->id, 'companyName' => 'Other Co.']);
 
         $this->getJson('/api/job-cards?search='.urlencode($target->job_card_number))->assertJsonCount(1, 'data');
         $this->getJson('/api/job-cards?search=Morrow')->assertJsonCount(1, 'data')->assertJsonPath('data.0.companyName', 'Morrow Studio');

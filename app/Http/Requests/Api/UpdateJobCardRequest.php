@@ -7,7 +7,7 @@ class UpdateJobCardRequest extends StoreJobCardRequest
     public function rules(): array
     {
         $rules = parent::rules();
-        foreach (['cardDate', 'paper', 'cardSize', 'sheetQuantity'] as $requiredField) {
+        foreach (['jobCardPersonId', 'cardDate', 'paper', 'cardSize', 'sheetQuantity'] as $requiredField) {
             $rules[$requiredField][0] = 'sometimes';
         }
 

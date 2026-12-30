@@ -22,5 +22,7 @@ class DatabaseSeeder extends Seeder
                 'password' => 'password@123',
             ],
         );
+
+        $this->call(JobCardPersonSeeder::class);
     }
 }
