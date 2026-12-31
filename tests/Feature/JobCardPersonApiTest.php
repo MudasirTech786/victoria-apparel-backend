@@ -82,13 +82,17 @@ class JobCardPersonApiTest extends TestCase
         $this->actingAs(User::factory()->create());
         $person = JobCardPerson::query()->where('status', 'active')->firstOrFail();
         $other = JobCardPerson::query()->where('status', 'active')->whereKeyNot($person->id)->firstOrFail();
-        $this->postJson('/api/job-cards', $this->cardPayload($person->id, ['companyName' => 'Morrow Studio', 'cardDate' => '2026-12-20']))->assertCreated();
+        $this->postJson('/api/job-cards', $this->cardPayload($person->id, ['companyName' => 'Morrow Studio', 'cardDate' => '2026-12-20', 'poNumber' => 'PO-HISTORY-1', 'poQuantity' => 450]))->assertCreated();
         $this->postJson('/api/job-cards', $this->cardPayload($person->id, ['companyName' => 'Northline Denim', 'cardDate' => '2026-12-28']))->assertCreated();
         $this->postJson('/api/job-cards', $this->cardPayload($other->id, ['companyName' => 'Morrow Studio', 'cardDate' => '2026-12-28']))->assertCreated();
 
         $this->getJson('/api/job-card-persons/'.$person->id.'/job-cards?date_from=2026-12-25&date_to=2026-12-31&search=Northline&per_page=1')
             ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.companyName', 'Northline Denim')
             ->assertJsonPath('data.0.jobCardPersonId', $person->id);
+        $this->getJson('/api/job-card-persons/'.$person->id.'/job-cards?search=Morrow')
+            ->assertOk()->assertJsonPath('data.0.poNumber', 'PO-HISTORY-1')->assertJsonPath('data.0.poQuantity', 450)
+            ->assertJsonPath('data.0.issuerCompanyName', 'Victoria Apparel')
+            ->assertJsonPath('data.0.issuerCompanyCode', 'VA');
         $this->getJson('/api/job-card-persons/'.$person->id)->assertOk()->assertJsonPath('data.jobCardCount', 2);
         $this->getJson('/api/job-card-persons/'.$person->id.'/job-cards?per_page=1')
             ->assertOk()->assertJsonPath('meta.total', 2)->assertJsonPath('meta.last_page', 2)->assertJsonCount(1, 'data');
@@ -108,5 +112,4 @@ class JobCardPersonApiTest extends TestCase
         $this->deleteJson('/api/job-card-persons/'.$person->id)->assertStatus(409)->assertJsonFragment(['message' => 'This person cannot be deleted because Job Cards are associated with them. Deactivate the person to preserve their history.']);
         $this->assertDatabaseHas('job_cards', ['id' => $card->id, 'job_card_person_id' => $person->id]);
     }
-
 }

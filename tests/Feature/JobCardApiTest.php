@@ -2,10 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Http\Resources\JobCardResource;
 use App\Models\JobCard;
 use App\Models\JobCardPerson;
 use App\Models\User;
-use App\Http\Resources\JobCardResource;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -19,14 +20,17 @@ class JobCardApiTest extends TestCase
     {
         return array_replace([
             'jobCardPersonId' => JobCardPerson::query()->where('status', 'active')->value('id'),
+            'issuerCompanyCode' => 'VA',
             'companyName' => 'Northline Denim Co.',
             'cardDate' => '2026-12-28',
             'paper' => 'Kraft Card',
             'gsm' => '350',
             'cardSize' => '2 x 4 in',
             'tagQuantity' => 1200,
+            'labelQuantity' => 1100,
             'sheetQuantity' => 150,
             'cuttingSize' => '8 x 12 in',
+            'cuttingSizeQuantity' => 150,
             'lamination' => 'Matt',
             'machineMan' => 'Usman Ali',
             'press' => 'GTO-52',
@@ -37,6 +41,7 @@ class JobCardApiTest extends TestCase
             'pasting' => false,
             'die' => true,
             'dieCutting' => true,
+            'paperCutting' => true,
             'eyelet' => false,
             'cord' => false,
             'foil' => true,
@@ -46,6 +51,8 @@ class JobCardApiTest extends TestCase
             'dcQuantity' => 0,
             'invoiceNumber' => '',
             'invoiceQuantity' => 0,
+            'poNumber' => 'PO-VA-1200',
+            'poQuantity' => 1200,
             'remarks' => 'Keep the foil registration aligned with the sample.',
         ], $overrides);
     }
@@ -83,7 +90,9 @@ class JobCardApiTest extends TestCase
     public function test_listing_defaults_to_fifteen_records_per_page(): void
     {
         $this->actingAs(User::factory()->create());
-        for ($index = 0; $index < 16; $index++) $this->createCard(['companyName' => 'Company '.$index]);
+        for ($index = 0; $index < 16; $index++) {
+            $this->createCard(['companyName' => 'Company '.$index]);
+        }
 
         $this->getJson('/api/job-cards')->assertOk()
             ->assertJsonPath('meta.per_page', 15)->assertJsonPath('meta.total', 16)->assertJsonCount(15, 'data');
@@ -96,7 +105,8 @@ class JobCardApiTest extends TestCase
 
         $listing = $this->getJson('/api/job-cards')->assertOk();
         $listingKeys = array_keys($listing->json('data.0'));
-        $this->assertSame(['id', 'jobCardPersonId', 'jobCardPerson', 'companyName', 'cardDate', 'tagQuantity', 'status', 'dcNumber', 'invoiceNumber'], $listingKeys);
+        $this->assertSame(['id', 'jobCardPersonId', 'jobCardPerson', 'companyName', 'issuerCompanyName', 'issuerCompanyCode', 'cardDate', 'tagQuantity', 'status', 'dcNumber', 'invoiceNumber', 'poNumber', 'poQuantity'], $listingKeys);
+        $listing->assertJsonPath('data.0.poNumber', 'PO-VA-1200')->assertJsonPath('data.0.poQuantity', 1200);
 
         $previousListingShape = [
             'success' => true,
@@ -116,7 +126,9 @@ class JobCardApiTest extends TestCase
     public function test_listing_query_count_stays_constant_without_per_record_queries(): void
     {
         $this->actingAs(User::factory()->create());
-        for ($index = 0; $index < 3; $index++) $this->createCard(['companyName' => 'Company '.$index]);
+        for ($index = 0; $index < 3; $index++) {
+            $this->createCard(['companyName' => 'Company '.$index]);
+        }
         DB::flushQueryLog();
         DB::enableQueryLog();
 
@@ -128,16 +140,126 @@ class JobCardApiTest extends TestCase
 
     public function test_authenticated_user_can_create_job_card_with_server_generated_unique_number(): void
     {
+        $this->travelTo(CarbonImmutable::parse('2026-12-31 10:00:00', 'Asia/Karachi'));
         $this->actingAs(User::factory()->create());
 
         $created = $this->postJson('/api/job-cards', $this->payload())
-            ->assertCreated()->assertJsonPath('data.id', 'VA-JC-1')
+            ->assertCreated()->assertJsonPath('data.id', 'VA-2026-12-000001')
+            ->assertJsonPath('data.issuerCompanyName', 'Victoria Apparel')->assertJsonPath('data.issuerCompanyCode', 'VA')
             ->assertJsonPath('data.status', 'Pending')->assertJsonPath('data.sheetQuantity', 150);
+        $this->assertSame('PO-VA-1200', $created->json('data.poNumber'));
+        $this->assertSame(1200, $created->json('data.poQuantity'));
         $this->postJson('/api/job-cards', $this->payload(['companyName' => 'Morrow Studio']))
-            ->assertCreated()->assertJsonPath('data.id', 'VA-JC-2');
+            ->assertCreated()->assertJsonPath('data.id', 'VA-2026-12-000002');
 
         $this->assertNotSame($created->json('data.id'), JobCard::query()->latest('id')->firstOrFail()->job_card_number);
         $this->assertDatabaseCount('job_cards', 2);
+    }
+
+    public function test_label_and_cutting_quantities_and_paper_cutting_are_saved_updated_and_returned(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $card = $this->createCard();
+
+        $this->getJson('/api/job-cards/'.$card->job_card_number)
+            ->assertOk()
+            ->assertJsonPath('data.labelQuantity', 1100)
+            ->assertJsonPath('data.cuttingSizeQuantity', 150)
+            ->assertJsonPath('data.paperCutting', true);
+
+        $this->patchJson('/api/job-cards/'.$card->job_card_number, [
+            'labelQuantity' => 900,
+            'cuttingSizeQuantity' => 75,
+            'paperCutting' => false,
+        ])->assertOk()
+            ->assertJsonPath('data.labelQuantity', 900)
+            ->assertJsonPath('data.cuttingSizeQuantity', 75)
+            ->assertJsonPath('data.paperCutting', false);
+    }
+
+    public function test_company_sequences_are_independent_and_reset_each_month(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-31 10:00:00', 'Asia/Karachi'));
+        $this->actingAs(User::factory()->create());
+
+        $this->postJson('/api/job-cards', $this->payload(['issuerCompanyCode' => 'VA']))
+            ->assertCreated()->assertJsonPath('data.id', 'VA-2026-12-000001');
+        $this->postJson('/api/job-cards', $this->payload(['issuerCompanyCode' => 'RP']))
+            ->assertCreated()->assertJsonPath('data.id', 'RP-2026-12-000001')
+            ->assertJsonPath('data.issuerCompanyName', 'Rohan Printers');
+        foreach ([['HM', 'H & M'], ['DA', 'Daynamites'], ['CP', 'Castle Printers']] as [$code, $name]) {
+            $this->postJson('/api/job-cards', $this->payload(['issuerCompanyCode' => $code]))
+                ->assertCreated()->assertJsonPath('data.id', $code.'-2026-12-000001')
+                ->assertJsonPath('data.issuerCompanyName', $name);
+        }
+        $firstVictoriaCard = $this->postJson('/api/job-cards', $this->payload(['issuerCompanyCode' => 'VA']))
+            ->assertCreated()->assertJsonPath('data.id', 'VA-2026-12-000002');
+
+        $this->patchJson('/api/job-cards/'.$firstVictoriaCard->json('data.id'), ['status' => 'Completed'])
+            ->assertOk()->assertJsonPath('data.id', 'VA-2026-12-000002')
+            ->assertJsonPath('data.issuerCompanyCode', 'VA');
+        $this->patchJson('/api/job-cards/'.$firstVictoriaCard->json('data.id'), ['issuerCompanyCode' => 'RP'])
+            ->assertUnprocessable()->assertJsonValidationErrors('issuerCompanyCode');
+
+        $this->travelTo(CarbonImmutable::parse('2027-01-01 00:01:00', 'Asia/Karachi'));
+        $this->postJson('/api/job-cards', $this->payload(['issuerCompanyCode' => 'VA']))
+            ->assertCreated()->assertJsonPath('data.id', 'VA-2027-01-000001');
+    }
+
+    public function test_failed_job_card_insert_does_not_consume_a_company_sequence(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-31 10:00:00', 'Asia/Karachi'));
+        $this->actingAs(User::factory()->create());
+        $collisionId = DB::table('job_cards')->insertGetId([
+            'job_card_number' => 'VA-2026-12-000001',
+            'job_card_person' => 'Historical Person',
+            'card_date' => '2026-12-01',
+            'paper' => 'Kraft',
+            'card_size' => '2 x 4 in',
+            'sheet_quantity' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->postJson('/api/job-cards', $this->payload())->assertInternalServerError();
+        $this->assertDatabaseCount('job_card_number_sequences', 0);
+
+        DB::table('job_cards')->where('id', $collisionId)->update(['job_card_number' => 'VA-JC-HISTORICAL']);
+        $this->postJson('/api/job-cards', $this->payload())
+            ->assertCreated()->assertJsonPath('data.id', 'VA-2026-12-000001');
+    }
+
+    public function test_company_code_is_validated_and_legacy_api_requests_default_to_victoria_apparel(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-31 10:00:00', 'Asia/Karachi'));
+        $this->actingAs(User::factory()->create());
+
+        $this->postJson('/api/job-cards', $this->payload(['issuerCompanyCode' => 'ZZ']))
+            ->assertUnprocessable()->assertJsonValidationErrors('issuerCompanyCode');
+        $payload = $this->payload();
+        unset($payload['issuerCompanyCode']);
+        $this->postJson('/api/job-cards', $payload)->assertCreated()
+            ->assertJsonPath('data.id', 'VA-2026-12-000001')
+            ->assertJsonPath('data.issuerCompanyName', 'Victoria Apparel');
+    }
+
+    public function test_po_fields_are_nullable_and_po_quantity_is_validated_as_a_non_negative_integer(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $payload = $this->payload();
+        unset($payload['poNumber'], $payload['poQuantity']);
+
+        $created = $this->postJson('/api/job-cards', $payload)->assertCreated()
+            ->assertJsonPath('data.poNumber', '')->assertJsonPath('data.poQuantity', null);
+        $cardId = $created->json('data.id');
+        $this->assertDatabaseHas('job_cards', ['job_card_number' => $cardId, 'po_number' => null, 'po_quantity' => null]);
+
+        $this->postJson('/api/job-cards', $this->payload(['poQuantity' => 'not numeric']))
+            ->assertUnprocessable()->assertJsonValidationErrors('poQuantity');
+        $this->postJson('/api/job-cards', $this->payload(['poQuantity' => -1]))
+            ->assertUnprocessable()->assertJsonValidationErrors('poQuantity');
+        $this->postJson('/api/job-cards', $this->payload(['poNumber' => ['invalid']]))
+            ->assertUnprocessable()->assertJsonValidationErrors('poNumber');
     }
 
     public function test_required_fields_are_validated(): void
@@ -166,12 +288,16 @@ class JobCardApiTest extends TestCase
         $this->getJson('/api/job-cards/'.$card->job_card_number)->assertOk()
             ->assertJsonPath('data.id', $card->job_card_number)
             ->assertJsonPath('data.companyName', 'Northline Denim Co.')
+            ->assertJsonPath('data.issuerCompanyName', 'Victoria Apparel')
+            ->assertJsonPath('data.issuerCompanyCode', 'VA')
             ->assertJsonPath('data.paper', 'Kraft Card')
             ->assertJsonPath('data.dieCutting', true)
             ->assertJsonPath('data.machineMan', 'Usman Ali')
             ->assertJsonPath('data.press', 'GTO-52')
             ->assertJsonPath('data.foil', true)
             ->assertJsonPath('data.emboss', false)
+            ->assertJsonPath('data.poNumber', 'PO-VA-1200')
+            ->assertJsonPath('data.poQuantity', 1200)
             ->assertJsonPath('data.remarks', 'Keep the foil registration aligned with the sample.');
     }
 
@@ -188,11 +314,15 @@ class JobCardApiTest extends TestCase
             'foil' => true,
             'emboss' => true,
             'remarks' => 'Deliver the approved sample with this batch.',
+            'poNumber' => 'PO-UPDATED-42',
+            'poQuantity' => 2400,
         ])
             ->assertOk()->assertJsonPath('data.status', 'In Progress')->assertJsonPath('data.dcNumber', 'DC-26-04')
             ->assertJsonPath('data.paper', 'Kraft Card')->assertJsonPath('data.machineMan', 'Hassan Shah')
             ->assertJsonPath('data.press', 'GTO-52')->assertJsonPath('data.foil', true)->assertJsonPath('data.emboss', true)
-            ->assertJsonPath('data.remarks', 'Deliver the approved sample with this batch.');
+            ->assertJsonPath('data.remarks', 'Deliver the approved sample with this batch.')
+            ->assertJsonPath('data.poNumber', 'PO-UPDATED-42')
+            ->assertJsonPath('data.poQuantity', 2400);
     }
 
     public function test_job_card_is_soft_deleted_and_disappears_from_normal_reads(): void

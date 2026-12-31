@@ -10,6 +10,7 @@ class UpdateJobCardRequest extends StoreJobCardRequest
         foreach (['jobCardPersonId', 'cardDate', 'paper', 'cardSize', 'sheetQuantity'] as $requiredField) {
             $rules[$requiredField][0] = 'sometimes';
         }
+        $rules['issuerCompanyCode'] = ['prohibited'];
 
         return $rules;
     }

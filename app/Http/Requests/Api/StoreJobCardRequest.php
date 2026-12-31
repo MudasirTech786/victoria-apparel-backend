@@ -2,9 +2,10 @@
 
 namespace App\Http\Requests\Api;
 
+use App\Models\JobCard;
+use App\Services\JobCardNumberGenerator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
-use App\Models\JobCard;
 
 class StoreJobCardRequest extends FormRequest
 {
@@ -30,13 +31,17 @@ class StoreJobCardRequest extends FormRequest
             })],
             'jobCardPerson' => ['sometimes', 'nullable', 'string', 'max:255'],
             'companyName' => ['nullable', 'string', 'max:255'],
+            'issuerCompanyCode' => ['sometimes', 'required', 'string', Rule::in(array_keys(JobCardNumberGenerator::companies()))],
+            'issuerCompanyName' => ['prohibited'],
             'cardDate' => ['required', 'date_format:Y-m-d'],
             'paper' => ['required', 'string', 'max:255'],
             'gsm' => ['nullable', 'string', 'max:32'],
             'cardSize' => ['required', 'string', 'max:100'],
             'tagQuantity' => ['sometimes', 'integer', 'min:0'],
+            'labelQuantity' => ['sometimes', 'integer', 'min:0'],
             'sheetQuantity' => ['required', 'integer', 'min:1'],
             'cuttingSize' => ['nullable', 'string', 'max:100'],
+            'cuttingSizeQuantity' => ['sometimes', 'integer', 'min:0'],
             'lamination' => ['nullable', Rule::in(['Matt', 'Gloss', 'None'])],
             'machineMan' => ['nullable', 'string', 'max:255'],
             'press' => ['nullable', Rule::in(['Solna', 'Rota', 'GTO', 'GTO-52'])],
@@ -47,13 +52,15 @@ class StoreJobCardRequest extends FormRequest
             'dcQuantity' => ['sometimes', 'integer', 'min:0'],
             'invoiceNumber' => ['nullable', 'string', 'max:255'],
             'invoiceQuantity' => ['sometimes', 'integer', 'min:0'],
+            'poNumber' => ['nullable', 'string', 'max:255'],
+            'poQuantity' => ['nullable', 'integer', 'min:0'],
             'remarks' => ['nullable', 'string', 'max:5000'],
         ];
     }
 
     private function operationRules(): array
     {
-        return collect(['varnish', 'screenPrinting', 'uv', 'pasting', 'die', 'dieCutting', 'eyelet', 'cord', 'foil', 'emboss'])
+        return collect(['varnish', 'screenPrinting', 'uv', 'pasting', 'die', 'dieCutting', 'paperCutting', 'eyelet', 'cord', 'foil', 'emboss'])
             ->mapWithKeys(fn (string $field): array => [$field => ['sometimes', 'boolean']])
             ->all();
     }

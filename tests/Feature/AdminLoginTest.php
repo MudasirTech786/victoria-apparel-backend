@@ -128,6 +128,8 @@ class AdminLoginTest extends TestCase
     public function test_protected_user_endpoint_rejects_a_guest(): void
     {
         $this->withHeader('Origin', 'http://localhost:3000')
-            ->getJson('/api/user')->assertUnauthorized();
+            ->getJson('/api/user')
+            ->assertUnauthorized()
+            ->assertExactJson(['message' => 'Unauthenticated.']);
     }
 }

@@ -9,10 +9,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 #[Fillable([
-    'job_card_number', 'job_card_person_id', 'job_card_person', 'company_name', 'card_date', 'paper', 'gsm', 'card_size',
-    'tag_quantity', 'sheet_quantity', 'cutting_size', 'lamination', 'machine_man', 'press', 'color', 'varnish',
-    'screen_printing', 'uv', 'pasting', 'die', 'die_cutting', 'eyelet', 'cord', 'foil', 'emboss', 'status',
-    'dc_number', 'dc_quantity', 'invoice_number', 'invoice_quantity', 'remarks',
+    'job_card_number', 'job_card_person_id', 'job_card_person', 'company_name', 'issuer_company_name', 'issuer_company_code', 'card_date', 'paper', 'gsm', 'card_size',
+    'tag_quantity', 'label_quantity', 'sheet_quantity', 'cutting_size', 'cutting_size_quantity', 'lamination', 'machine_man', 'press', 'color', 'varnish',
+    'screen_printing', 'uv', 'pasting', 'die', 'die_cutting', 'paper_cutting', 'eyelet', 'cord', 'foil', 'emboss', 'status',
+    'dc_number', 'dc_quantity', 'invoice_number', 'invoice_quantity', 'po_number', 'po_quantity', 'remarks',
 ])]
 #[Hidden(['deleted_at'])]
 class JobCard extends Model
@@ -24,15 +24,19 @@ class JobCard extends Model
         return [
             'card_date' => 'date:Y-m-d',
             'tag_quantity' => 'integer',
+            'label_quantity' => 'integer',
             'sheet_quantity' => 'integer',
+            'cutting_size_quantity' => 'integer',
             'dc_quantity' => 'integer',
             'invoice_quantity' => 'integer',
+            'po_quantity' => 'integer',
             'varnish' => 'boolean',
             'screen_printing' => 'boolean',
             'uv' => 'boolean',
             'pasting' => 'boolean',
             'die' => 'boolean',
             'die_cutting' => 'boolean',
+            'paper_cutting' => 'boolean',
             'eyelet' => 'boolean',
             'cord' => 'boolean',
             'foil' => 'boolean',

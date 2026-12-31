@@ -8,6 +8,8 @@ use App\Http\Requests\Api\UpdateJobCardRequest;
 use App\Http\Resources\JobCardListResource;
 use App\Http\Resources\JobCardResource;
 use App\Models\JobCard;
+use App\Models\JobCardPerson;
+use App\Services\JobCardNumberGenerator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -25,8 +27,10 @@ class JobCardController extends Controller
         'gsm' => 'gsm',
         'card_size' => 'cardSize',
         'tag_quantity' => 'tagQuantity',
+        'label_quantity' => 'labelQuantity',
         'sheet_quantity' => 'sheetQuantity',
         'cutting_size' => 'cuttingSize',
+        'cutting_size_quantity' => 'cuttingSizeQuantity',
         'lamination' => 'lamination',
         'machine_man' => 'machineMan',
         'press' => 'press',
@@ -37,6 +41,7 @@ class JobCardController extends Controller
         'pasting' => 'pasting',
         'die' => 'die',
         'die_cutting' => 'dieCutting',
+        'paper_cutting' => 'paperCutting',
         'eyelet' => 'eyelet',
         'cord' => 'cord',
         'foil' => 'foil',
@@ -46,6 +51,8 @@ class JobCardController extends Controller
         'dc_quantity' => 'dcQuantity',
         'invoice_number' => 'invoiceNumber',
         'invoice_quantity' => 'invoiceQuantity',
+        'po_number' => 'poNumber',
+        'po_quantity' => 'poQuantity',
         'remarks' => 'remarks',
     ];
 
@@ -58,7 +65,7 @@ class JobCardController extends Controller
             'productType' => ['nullable', 'string', 'max:255'],
             'date_from' => ['nullable', 'date_format:Y-m-d'],
             'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
-            'sort_by' => ['nullable', Rule::in(['id', 'jobCardPerson', 'companyName', 'cardDate', 'paper', 'gsm', 'cardSize', 'tagQuantity', 'sheetQuantity', 'cuttingSize', 'lamination', 'press', 'color', 'status', 'dcNumber', 'dcQuantity', 'invoiceNumber', 'invoiceQuantity'])],
+            'sort_by' => ['nullable', Rule::in(['id', 'jobCardPerson', 'companyName', 'issuerCompanyName', 'cardDate', 'paper', 'gsm', 'cardSize', 'tagQuantity', 'sheetQuantity', 'cuttingSize', 'lamination', 'press', 'color', 'status', 'dcNumber', 'dcQuantity', 'invoiceNumber', 'invoiceQuantity', 'poNumber', 'poQuantity'])],
             'sort_direction' => ['nullable', Rule::in(['asc', 'desc'])],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
             'page' => ['nullable', 'integer', 'min:1'],
@@ -71,23 +78,28 @@ class JobCardController extends Controller
                     ->orWhere('job_card_person', 'like', "%{$term}%")
                     ->orWhereHas('jobCardPerson', fn (Builder $personQuery) => $personQuery->where('name', 'like', "%{$term}%"))
                     ->orWhere('company_name', 'like', "%{$term}%")
+                    ->orWhere('issuer_company_name', 'like', "%{$term}%")
                     ->orWhere('paper', 'like', "%{$term}%");
             });
         }
-        if (!empty($filters['status']))
+        if (! empty($filters['status'])) {
             $query->where('status', $filters['status']);
+        }
         $productType = $filters['product_type'] ?? $filters['productType'] ?? null;
-        if ($productType)
-            $query->where('paper', 'like', '%' . trim($productType) . '%');
-        if (!empty($filters['date_from']))
+        if ($productType) {
+            $query->where('paper', 'like', '%'.trim($productType).'%');
+        }
+        if (! empty($filters['date_from'])) {
             $query->whereDate('card_date', '>=', $filters['date_from']);
-        if (!empty($filters['date_to']))
+        }
+        if (! empty($filters['date_to'])) {
             $query->whereDate('card_date', '<=', $filters['date_to']);
+        }
 
-        $sortFields = ['id' => 'job_card_number', 'jobCardPerson' => 'job_card_person', 'companyName' => 'company_name', 'cardDate' => 'card_date', 'paper' => 'paper', 'gsm' => 'gsm', 'cardSize' => 'card_size', 'tagQuantity' => 'tag_quantity', 'sheetQuantity' => 'sheet_quantity', 'cuttingSize' => 'cutting_size', 'lamination' => 'lamination', 'press' => 'press', 'color' => 'color', 'status' => 'status', 'dcNumber' => 'dc_number', 'dcQuantity' => 'dc_quantity', 'invoiceNumber' => 'invoice_number', 'invoiceQuantity' => 'invoice_quantity'];
+        $sortFields = ['id' => 'job_card_number', 'jobCardPerson' => 'job_card_person', 'companyName' => 'company_name', 'issuerCompanyName' => 'issuer_company_name', 'cardDate' => 'card_date', 'paper' => 'paper', 'gsm' => 'gsm', 'cardSize' => 'card_size', 'tagQuantity' => 'tag_quantity', 'sheetQuantity' => 'sheet_quantity', 'cuttingSize' => 'cutting_size', 'lamination' => 'lamination', 'press' => 'press', 'color' => 'color', 'status' => 'status', 'dcNumber' => 'dc_number', 'dcQuantity' => 'dc_quantity', 'invoiceNumber' => 'invoice_number', 'invoiceQuantity' => 'invoice_quantity', 'poNumber' => 'po_number', 'poQuantity' => 'po_quantity'];
         $sortBy = $filters['sort_by'] ?? 'cardDate';
         $paginator = $query->select([
-            'id', 'job_card_number', 'job_card_person_id', 'job_card_person', 'company_name', 'card_date', 'tag_quantity', 'status', 'dc_number', 'invoice_number',
+            'id', 'job_card_number', 'job_card_person_id', 'job_card_person', 'company_name', 'issuer_company_name', 'issuer_company_code', 'card_date', 'tag_quantity', 'status', 'dc_number', 'invoice_number', 'po_number', 'po_quantity',
         ])->orderBy($sortFields[$sortBy], $filters['sort_direction'] ?? 'desc')
             ->orderBy('id', 'desc')
             ->paginate($filters['per_page'] ?? 15)
@@ -106,14 +118,21 @@ class JobCardController extends Controller
         ]);
     }
 
-    public function store(StoreJobCardRequest $request): JsonResponse
+    public function store(StoreJobCardRequest $request, JobCardNumberGenerator $numberGenerator): JsonResponse
     {
-        $card = DB::transaction(function () use ($request): JobCard {
-            $card = JobCard::query()->create($this->toModelAttributes($request->validated()));
-            $card->forceFill(['job_card_number' => 'VA-JC-' . $card->getKey()])->save();
+        $data = $request->validated();
+        $companyCode = $data['issuerCompanyCode'] ?? 'VA';
+        $card = DB::transaction(function () use ($data, $companyCode, $numberGenerator): JobCard {
+            $card = new JobCard;
+            $card->fill($this->toModelAttributes($data));
+            $card->forceFill([
+                'job_card_number' => $numberGenerator->nextNumber($companyCode),
+                'issuer_company_name' => $numberGenerator->companyName($companyCode),
+                'issuer_company_code' => $companyCode,
+            ])->save();
 
             return $card->refresh();
-        });
+        }, attempts: 5);
 
         return response()->json(['success' => true, 'message' => 'Job card created successfully.', 'data' => (new JobCardResource($card))->resolve()], 201);
     }
@@ -141,12 +160,13 @@ class JobCardController extends Controller
     {
         $attributes = [];
         foreach (self::FIELD_MAP as $column => $input) {
-            if (array_key_exists($input, $data))
+            if (array_key_exists($input, $data)) {
                 $attributes[$column] = $data[$input];
+            }
         }
 
         if (array_key_exists('jobCardPersonId', $data)) {
-            $attributes['job_card_person'] = \App\Models\JobCardPerson::query()->findOrFail($data['jobCardPersonId'])->name;
+            $attributes['job_card_person'] = JobCardPerson::query()->findOrFail($data['jobCardPersonId'])->name;
         }
 
         return $attributes;
