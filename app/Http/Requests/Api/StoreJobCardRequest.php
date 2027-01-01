@@ -39,9 +39,16 @@ class StoreJobCardRequest extends FormRequest
             'cardSize' => ['required', 'string', 'max:100'],
             'tagQuantity' => ['sometimes', 'integer', 'min:0'],
             'labelQuantity' => ['sometimes', 'integer', 'min:0'],
-            'sheetQuantity' => ['required', 'integer', 'min:1'],
+            'sheetQuantity' => ['required', 'string', 'max:100'],
             'cuttingSize' => ['nullable', 'string', 'max:100'],
             'cuttingSizeQuantity' => ['sometimes', 'integer', 'min:0'],
+            'paperLabel' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'satinLabel' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'puPatch' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'tissuePaper' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'inLayCard' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'hangTag' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'thermelSticker' => ['sometimes', 'nullable', 'string', 'max:255'],
             'lamination' => ['nullable', Rule::in(['Matt', 'Gloss', 'None'])],
             'machineMan' => ['nullable', 'string', 'max:255'],
             'press' => ['nullable', Rule::in(['Solna', 'Rota', 'GTO', 'GTO-52'])],
@@ -60,7 +67,7 @@ class StoreJobCardRequest extends FormRequest
 
     private function operationRules(): array
     {
-        return collect(['varnish', 'screenPrinting', 'uv', 'pasting', 'die', 'dieCutting', 'paperCutting', 'eyelet', 'cord', 'foil', 'emboss'])
+        return collect(['varnish', 'screenPrinting', 'uv', 'pasting', 'die', 'dieCutting', 'paperCutting', 'ultrasonicCutting', 'leatherStamping', 'eyelet', 'cord', 'foil', 'emboss'])
             ->mapWithKeys(fn (string $field): array => [$field => ['sometimes', 'boolean']])
             ->all();
     }

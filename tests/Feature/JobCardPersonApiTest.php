@@ -21,7 +21,7 @@ class JobCardPersonApiTest extends TestCase
             'paper' => 'Kraft Card',
             'cardSize' => '2 x 4 in',
             'tagQuantity' => 1200,
-            'sheetQuantity' => 150,
+            'sheetQuantity' => '150',
         ], $overrides);
     }
 

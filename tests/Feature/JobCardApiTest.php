@@ -28,9 +28,16 @@ class JobCardApiTest extends TestCase
             'cardSize' => '2 x 4 in',
             'tagQuantity' => 1200,
             'labelQuantity' => 1100,
-            'sheetQuantity' => 150,
+            'sheetQuantity' => '150',
             'cuttingSize' => '8 x 12 in',
             'cuttingSizeQuantity' => 150,
+            'paperLabel' => 'Paper label stock',
+            'satinLabel' => 'Satin label stock',
+            'puPatch' => 'PU patch stock',
+            'tissuePaper' => 'White tissue',
+            'inLayCard' => 'Inlay card stock',
+            'hangTag' => 'Hang tag stock',
+            'thermelSticker' => 'Thermel sticker stock',
             'lamination' => 'Matt',
             'machineMan' => 'Usman Ali',
             'press' => 'GTO-52',
@@ -42,6 +49,8 @@ class JobCardApiTest extends TestCase
             'die' => true,
             'dieCutting' => true,
             'paperCutting' => true,
+            'ultrasonicCutting' => true,
+            'leatherStamping' => true,
             'eyelet' => false,
             'cord' => false,
             'foil' => true,
@@ -146,7 +155,7 @@ class JobCardApiTest extends TestCase
         $created = $this->postJson('/api/job-cards', $this->payload())
             ->assertCreated()->assertJsonPath('data.id', 'VA-2026-12-000001')
             ->assertJsonPath('data.issuerCompanyName', 'Victoria Apparel')->assertJsonPath('data.issuerCompanyCode', 'VA')
-            ->assertJsonPath('data.status', 'Pending')->assertJsonPath('data.sheetQuantity', 150);
+            ->assertJsonPath('data.status', 'Pending')->assertJsonPath('data.sheetQuantity', '150');
         $this->assertSame('PO-VA-1200', $created->json('data.poNumber'));
         $this->assertSame(1200, $created->json('data.poQuantity'));
         $this->postJson('/api/job-cards', $this->payload(['companyName' => 'Morrow Studio']))
@@ -165,7 +174,16 @@ class JobCardApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.labelQuantity', 1100)
             ->assertJsonPath('data.cuttingSizeQuantity', 150)
-            ->assertJsonPath('data.paperCutting', true);
+            ->assertJsonPath('data.paperCutting', true)
+            ->assertJsonPath('data.paperLabel', 'Paper label stock')
+            ->assertJsonPath('data.satinLabel', 'Satin label stock')
+            ->assertJsonPath('data.puPatch', 'PU patch stock')
+            ->assertJsonPath('data.tissuePaper', 'White tissue')
+            ->assertJsonPath('data.inLayCard', 'Inlay card stock')
+            ->assertJsonPath('data.hangTag', 'Hang tag stock')
+            ->assertJsonPath('data.thermelSticker', 'Thermel sticker stock')
+            ->assertJsonPath('data.ultrasonicCutting', true)
+            ->assertJsonPath('data.leatherStamping', true);
 
         $this->patchJson('/api/job-cards/'.$card->job_card_number, [
             'labelQuantity' => 900,
