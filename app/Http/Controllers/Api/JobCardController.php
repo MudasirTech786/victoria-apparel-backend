@@ -18,6 +18,28 @@ use Illuminate\Validation\Rule;
 
 class JobCardController extends Controller
 {
+    private const SUGGESTION_FIELDS = [
+        'companyName' => 'company_name',
+        'paper' => 'paper',
+        'gsm' => 'gsm',
+        'cardSize' => 'card_size',
+        'sheetQuantity' => 'sheet_quantity',
+        'cuttingSize' => 'cutting_size',
+        'paperLabel' => 'paper_label',
+        'satinLabel' => 'satin_label',
+        'puPatch' => 'pu_patch',
+        'tissuePaper' => 'tissue_paper',
+        'inLayCard' => 'in_lay_card',
+        'hangTag' => 'hang_tag',
+        'thermelSticker' => 'thermel_sticker',
+        'machineMan' => 'machine_man',
+        'color' => 'color',
+        'dcNumber' => 'dc_number',
+        'invoiceNumber' => 'invoice_number',
+        'poNumber' => 'po_number',
+        'remarks' => 'remarks',
+    ];
+
     private const FIELD_MAP = [
         'job_card_person' => 'jobCardPerson',
         'job_card_person_id' => 'jobCardPersonId',
@@ -80,30 +102,7 @@ class JobCardController extends Controller
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
 
-        $query = JobCard::query()->with('jobCardPerson:id,name');
-        if (($term = trim((string) ($filters['search'] ?? ''))) !== '') {
-            $query->where(function (Builder $builder) use ($term): void {
-                $builder->where('job_card_number', 'like', "%{$term}%")
-                    ->orWhere('job_card_person', 'like', "%{$term}%")
-                    ->orWhereHas('jobCardPerson', fn (Builder $personQuery) => $personQuery->where('name', 'like', "%{$term}%"))
-                    ->orWhere('company_name', 'like', "%{$term}%")
-                    ->orWhere('issuer_company_name', 'like', "%{$term}%")
-                    ->orWhere('paper', 'like', "%{$term}%");
-            });
-        }
-        if (! empty($filters['status'])) {
-            $query->where('status', $filters['status']);
-        }
-        $productType = $filters['product_type'] ?? $filters['productType'] ?? null;
-        if ($productType) {
-            $query->where('paper', 'like', '%'.trim($productType).'%');
-        }
-        if (! empty($filters['date_from'])) {
-            $query->whereDate('card_date', '>=', $filters['date_from']);
-        }
-        if (! empty($filters['date_to'])) {
-            $query->whereDate('card_date', '<=', $filters['date_to']);
-        }
+        $query = $this->applyFilters(JobCard::query()->with('jobCardPerson:id,name'), $filters);
 
         $sortFields = ['id' => 'job_card_number', 'jobCardPerson' => 'job_card_person', 'companyName' => 'company_name', 'issuerCompanyName' => 'issuer_company_name', 'cardDate' => 'card_date', 'paper' => 'paper', 'gsm' => 'gsm', 'cardSize' => 'card_size', 'tagQuantity' => 'tag_quantity', 'sheetQuantity' => 'sheet_quantity', 'cuttingSize' => 'cutting_size', 'lamination' => 'lamination', 'press' => 'press', 'color' => 'color', 'status' => 'status', 'dcNumber' => 'dc_number', 'dcQuantity' => 'dc_quantity', 'invoiceNumber' => 'invoice_number', 'invoiceQuantity' => 'invoice_quantity', 'poNumber' => 'po_number', 'poQuantity' => 'po_quantity'];
         $sortBy = $filters['sort_by'] ?? 'cardDate';
@@ -125,6 +124,77 @@ class JobCardController extends Controller
                 'last_page' => $paginator->lastPage(),
             ],
         ]);
+    }
+
+    public function selectionIds(Request $request): JsonResponse
+    {
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'status' => ['nullable', Rule::in(['Pending', 'In Progress', 'Completed', 'On Hold'])],
+            'product_type' => ['nullable', 'string', 'max:255'],
+            'productType' => ['nullable', 'string', 'max:255'],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
+        ]);
+        $ids = $this->applyFilters(JobCard::query(), $filters)
+            ->orderBy('id')
+            ->pluck('job_card_number')
+            ->values();
+
+        return response()->json(['success' => true, 'data' => $ids]);
+    }
+
+    public function bulkDetails(Request $request): JsonResponse
+    {
+        $filters = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['required', 'string', 'max:255', 'distinct'],
+        ]);
+        $requestedIds = $filters['ids'];
+        $cards = JobCard::query()
+            ->with('jobCardPerson:id,name')
+            ->whereIn('job_card_number', $requestedIds)
+            ->get()
+            ->keyBy('job_card_number');
+        if ($cards->count() !== count($requestedIds)) {
+            return response()->json(['success' => false, 'message' => 'One or more selected Job Cards are no longer available. Refresh the list and select them again.'], 404);
+        }
+        $orderedCards = collect($requestedIds)->map(fn (string $id): JobCard => $cards->get($id));
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Selected Job Cards retrieved successfully.',
+            'data' => JobCardResource::collection($orderedCards)->resolve(),
+        ]);
+    }
+
+    public function suggestions(Request $request): JsonResponse
+    {
+        $filters = $request->validate([
+            'field' => ['required', 'string', Rule::in(array_keys(self::SUGGESTION_FIELDS))],
+            'search' => ['required', 'string', 'min:1', 'max:100'],
+        ]);
+        $column = self::SUGGESTION_FIELDS[$filters['field']];
+        $search = trim($filters['search']);
+        if ($search === '') {
+            return response()->json(['success' => true, 'data' => []]);
+        }
+
+        $suggestions = DB::table('job_cards')
+            ->whereNotNull($column)
+            ->whereRaw("TRIM({$column}) <> ''")
+            ->whereRaw("LOWER(TRIM({$column})) LIKE ?", ['%'.mb_strtolower($search).'%'])
+            ->selectRaw("TRIM(MAX({$column})) as value, COUNT(*) as frequency, MAX(id) as last_used_id")
+            ->groupByRaw("LOWER(TRIM({$column}))")
+            ->orderByRaw("CASE WHEN LOWER(TRIM({$column})) LIKE ? THEN 0 ELSE 1 END", [mb_strtolower($search).'%'])
+            ->orderByDesc('frequency')
+            ->orderByDesc('last_used_id')
+            ->limit(10)
+            ->get()
+            ->pluck('value')
+            ->values();
+
+        return response()->json(['success' => true, 'data' => $suggestions]);
     }
 
     public function store(StoreJobCardRequest $request, JobCardNumberGenerator $numberGenerator): JsonResponse
@@ -163,6 +233,36 @@ class JobCardController extends Controller
         $jobCard->delete();
 
         return response()->json(['success' => true, 'message' => 'Job card deleted successfully.']);
+    }
+
+    private function applyFilters(Builder $query, array $filters): Builder
+    {
+        if (($term = trim((string) ($filters['search'] ?? ''))) !== '') {
+            $query->where(function (Builder $builder) use ($term): void {
+                $builder->where('job_card_number', 'like', "%{$term}%")
+                    ->orWhere('job_card_person', 'like', "%{$term}%")
+                    ->orWhereHas('jobCardPerson', fn (Builder $personQuery) => $personQuery->where('name', 'like', "%{$term}%"))
+                    ->orWhere('company_name', 'like', "%{$term}%")
+                    ->orWhere('issuer_company_name', 'like', "%{$term}%")
+                    ->orWhere('po_number', 'like', "%{$term}%")
+                    ->orWhere('paper', 'like', "%{$term}%");
+            });
+        }
+        if (! empty($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+        $productType = $filters['product_type'] ?? $filters['productType'] ?? null;
+        if ($productType) {
+            $query->where('paper', 'like', '%'.trim($productType).'%');
+        }
+        if (! empty($filters['date_from'])) {
+            $query->whereDate('card_date', '>=', $filters['date_from']);
+        }
+        if (! empty($filters['date_to'])) {
+            $query->whereDate('card_date', '<=', $filters['date_to']);
+        }
+
+        return $query;
     }
 
     private function toModelAttributes(array $data): array

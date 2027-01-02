@@ -79,6 +79,9 @@ class JobCardApiTest extends TestCase
         Auth::forgetGuards();
 
         $this->getJson('/api/job-cards')->assertUnauthorized();
+        $this->getJson('/api/job-cards/selection-ids')->assertUnauthorized();
+        $this->postJson('/api/job-cards/bulk-details', ['ids' => ['VA-2026-12-000001']])->assertUnauthorized();
+        $this->getJson('/api/job-card-suggestions?field=remarks&search=sample')->assertUnauthorized();
         $this->getJson('/api/job-cards/'.$card)->assertUnauthorized();
         $this->postJson('/api/job-cards', $this->payload())->assertUnauthorized();
         $this->putJson('/api/job-cards/'.$card, ['status' => 'Completed'])->assertUnauthorized();
@@ -105,6 +108,62 @@ class JobCardApiTest extends TestCase
 
         $this->getJson('/api/job-cards')->assertOk()
             ->assertJsonPath('meta.per_page', 15)->assertJsonPath('meta.total', 16)->assertJsonCount(15, 'data');
+    }
+
+    public function test_selection_ids_returns_all_matching_records_across_pages_and_respects_filters(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $ids = [];
+        for ($index = 0; $index < 17; $index++) {
+            $response = $this->postJson('/api/job-cards', $this->payload([
+                'companyName' => $index < 16 ? 'Bulk Selection Client' : 'Other Client',
+                'status' => $index < 15 ? 'In Progress' : 'Completed',
+            ]))->assertCreated();
+            $ids[] = $response->json('data.id');
+        }
+
+        $this->getJson('/api/job-cards?search=Bulk%20Selection&status=In%20Progress&per_page=5&page=1')
+            ->assertOk()->assertJsonPath('meta.total', 15)->assertJsonCount(5, 'data');
+        $this->getJson('/api/job-cards?search=Bulk%20Selection&status=In%20Progress&per_page=5&page=2')
+            ->assertOk()->assertJsonPath('meta.total', 15)->assertJsonCount(5, 'data');
+
+        $selection = $this->getJson('/api/job-cards/selection-ids?search=Bulk%20Selection&status=In%20Progress')
+            ->assertOk()->assertJsonCount(15, 'data');
+        $this->assertEqualsCanonicalizing(array_slice($ids, 0, 15), $selection->json('data'));
+    }
+
+    public function test_bulk_details_returns_complete_mixed_company_cards_in_requested_order(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $first = $this->postJson('/api/job-cards', $this->payload(['issuerCompanyCode' => 'VA']))
+            ->assertCreated()->json('data.id');
+        $second = $this->postJson('/api/job-cards', $this->payload(['issuerCompanyCode' => 'RP', 'companyName' => 'Rohan Client', 'poNumber' => 'PO-RP-77', 'poQuantity' => 77]))
+            ->assertCreated()->json('data.id');
+
+        $this->postJson('/api/job-cards/bulk-details', ['ids' => [$second, $first]])
+            ->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.id', $second)
+            ->assertJsonPath('data.0.issuerCompanyName', 'Rohan Printers')
+            ->assertJsonPath('data.0.companyName', 'Rohan Client')
+            ->assertJsonPath('data.0.poNumber', 'PO-RP-77')
+            ->assertJsonPath('data.0.poQuantity', 77)
+            ->assertJsonPath('data.1.id', $first)
+            ->assertJsonPath('data.1.issuerCompanyName', 'Victoria Apparel')
+            ->assertJsonPath('data.1.paper', 'Kraft Card')
+            ->assertJsonPath('data.1.remarks', 'Keep the foil registration aligned with the sample.');
+    }
+
+    public function test_bulk_details_rejects_empty_duplicate_and_unavailable_ids(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $card = $this->createCard();
+
+        $this->postJson('/api/job-cards/bulk-details', ['ids' => []])
+            ->assertUnprocessable()->assertJsonValidationErrors('ids');
+        $this->postJson('/api/job-cards/bulk-details', ['ids' => [$card->job_card_number, $card->job_card_number]])
+            ->assertUnprocessable()->assertJsonValidationErrors('ids.1');
+        $this->postJson('/api/job-cards/bulk-details', ['ids' => [$card->job_card_number, 'VA-NOT-AVAILABLE']])
+            ->assertNotFound()->assertJsonPath('success', false);
     }
 
     public function test_listing_returns_only_table_columns_and_a_smaller_payload_than_the_previous_full_listing_shape(): void
@@ -354,17 +413,39 @@ class JobCardApiTest extends TestCase
         $this->getJson('/api/job-cards')->assertJsonCount(0, 'data');
     }
 
-    public function test_search_matches_job_number_company_and_person(): void
+    public function test_search_matches_job_number_company_person_and_po_number(): void
     {
         $this->actingAs(User::factory()->create());
         $sara = JobCardPerson::query()->create(['name' => 'Sara Khan', 'status' => 'active']);
         $bilal = JobCardPerson::query()->create(['name' => 'Bilal', 'status' => 'active']);
-        $target = $this->createCard(['jobCardPersonId' => $sara->id, 'companyName' => 'Morrow Studio']);
+        $target = $this->createCard(['jobCardPersonId' => $sara->id, 'companyName' => 'Morrow Studio', 'poNumber' => 'PO-TARGET-883']);
         $this->createCard(['jobCardPersonId' => $bilal->id, 'companyName' => 'Other Co.']);
 
         $this->getJson('/api/job-cards?search='.urlencode($target->job_card_number))->assertJsonCount(1, 'data');
         $this->getJson('/api/job-cards?search=Morrow')->assertJsonCount(1, 'data')->assertJsonPath('data.0.companyName', 'Morrow Studio');
         $this->getJson('/api/job-cards?search=Sara')->assertJsonCount(1, 'data')->assertJsonPath('data.0.jobCardPerson', 'Sara Khan');
+        $this->getJson('/api/job-cards?search=PO-TARGET-883')->assertJsonCount(1, 'data')->assertJsonPath('data.0.poNumber', 'PO-TARGET-883');
+    }
+
+    public function test_historical_suggestions_are_field_specific_case_insensitive_and_rank_prefix_matches_first(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $this->createCard(['companyName' => 'Client One', 'remarks' => 'As per sample']);
+        $this->createCard(['companyName' => 'Client Two', 'remarks' => 'AS PER SAMPLE']);
+        $this->createCard(['companyName' => 'Client Three', 'remarks' => 'Great as sample']);
+        $this->createCard(['companyName' => 'Client Four', 'remarks' => 'Great as sample']);
+        $this->createCard(['companyName' => 'Client Five', 'remarks' => 'Great as sample']);
+
+        $this->getJson('/api/job-card-suggestions?field=remarks&search=AS')
+            ->assertOk()->assertJsonPath('success', true)->assertJsonCount(2, 'data');
+        $suggestions = $this->getJson('/api/job-card-suggestions?field=remarks&search=AS')->json('data');
+        $this->assertSame('as per sample', mb_strtolower($suggestions[0]));
+        $this->assertSame('great as sample', mb_strtolower($suggestions[1]));
+
+        $this->getJson('/api/job-card-suggestions?field=companyName&search=sample')
+            ->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/job-card-suggestions?field=notAField&search=sample')
+            ->assertUnprocessable()->assertJsonValidationErrors('field');
     }
 
     public function test_status_and_product_type_filters_work(): void

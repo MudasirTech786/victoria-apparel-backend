@@ -12,6 +12,9 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/dashboard', DashboardController::class);
     Route::get('/job-card-persons/{jobCardPerson}/job-cards', [JobCardPersonController::class, 'jobCards']);
+    Route::get('/job-card-suggestions', [JobCardController::class, 'suggestions']);
+    Route::get('/job-cards/selection-ids', [JobCardController::class, 'selectionIds']);
+    Route::post('/job-cards/bulk-details', [JobCardController::class, 'bulkDetails']);
     Route::apiResource('job-card-persons', JobCardPersonController::class)->parameters(['job-card-persons' => 'jobCardPerson']);
     Route::apiResource('job-cards', JobCardController::class)->parameters(['job-cards' => 'jobCard']);
 });
